@@ -169,13 +169,29 @@ class LongitudinalExt:
 
       # Gas/accel limits per state
       if gaining:
-        if lead_time_sec < 1.5:
-          max_follow_gas = 0.0  # within 1.5s and gaining — no gas
+        if lead_time_sec < 2.0:
+          max_follow_gas = 0.0  # within 2.0s and gaining — cut gas completely
+          min_follow_gas = 0.0
+        elif lead_time_sec < 5.0:
+          # BluePilot: Smoothly ramp throttle down between 5.0s and 2.0s for a gradual approach
+          gas_factor = (lead_time_sec - 2.0) / 3.0
+          max_follow_gas = op_gas * gas_factor
           min_follow_gas = 0.0
         else:
           max_follow_gas = op_gas
           min_follow_gas = op_gas
-        max_follow_accel = op_accel
+
+        # BluePilot: Gradual deceleration when closing in on a stopped or slow lead
+        is_stopped_lead = (lead is not None and (v_lead < 2.5 or v_lead_mph < 6.0))
+        if is_stopped_lead and d_rel > 0 and v_ego > 1.0:
+          stopping_cushion = max(d_rel - 8.0, 1.0)
+          a_gradual_stop = - (v_ego ** 2) / (2.0 * stopping_cushion)
+          a_gradual_stop = float(clip(a_gradual_stop, -1.8, 0.0))
+          # Blend in gradual stop deceleration earlier to prevent late hard braking
+          if lead_time_sec < 6.0:
+            max_follow_accel = min(op_accel, a_gradual_stop)
+        else:
+          max_follow_accel = op_accel
         min_follow_accel = op_accel
 
       if pacing:
@@ -202,7 +218,7 @@ class LongitudinalExt:
 
       # Rate limit downward accel changes (dampen initial brake hit)
       # Skip rate limit if imminent collision risk
-      if ttc_sec > 8.0 and lead_time_sec > 0.5:
+      if ttc_sec > 6.0 and lead_time_sec > 0.5:
         bp_accel = clip(bp_accel, self.bp_accel_last - self.following_accel_ROC, 999)
 
       # BP brake/precharge hysteresis
@@ -219,8 +235,7 @@ class LongitudinalExt:
       gasPressed = CS.out.gasPressed
       brakePressed = CS.out.brakePressed
       apply_bp_long = (not self.disable_BP_long_UI and self.bpSpeedAllow and
-                       not gasPressed and not brakePressed and
-                       (lead is None or v_lead_mph > 40.0))
+                       not gasPressed and not brakePressed)
 
       if apply_bp_long and CC.longActive:
         accel = bp_accel

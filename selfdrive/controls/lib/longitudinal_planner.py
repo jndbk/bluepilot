@@ -125,6 +125,15 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Don't clip at low speeds since throttle_prob doesn't account for creep
     self.allow_throttle = throttle_prob > ALLOW_THROTTLE_THRESHOLD or v_ego <= MIN_ALLOW_THROTTLE_SPEED
 
+    # BluePilot: early throttle cut when approaching stopped lead
+    if sm.valid.get('radarState', False):
+      lead1 = sm['radarState'].leadOne
+      if getattr(lead1, 'status', 0) and getattr(lead1, 'vLead', 99.0) < 2.0 and getattr(lead1, 'dRel', 0.0) < 120.0 and v_ego > MIN_ALLOW_THROTTLE_SPEED:
+        lead_time = lead1.dRel / max(v_ego, 0.5)
+        if lead_time < 5.0:
+          self.allow_throttle = False
+    # End BluePilot
+
     if not self.allow_throttle:
       clipped_accel_coast = max(accel_coast, accel_clip[0])
       clipped_accel_coast_interp = np.interp(v_ego, [MIN_ALLOW_THROTTLE_SPEED, MIN_ALLOW_THROTTLE_SPEED*2], [accel_clip[1], clipped_accel_coast])

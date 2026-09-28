@@ -106,6 +106,37 @@ class ConfidenceBallBP(ConfidenceBall):
     self._draw_circle(ball_center_x, dot_height, self._status_dot_radius,
                       top_dot_color, bottom_dot_color)
 
+    # BluePilot: Draw crossed-out circle indicator when steering control is inactive
+    is_steering_active = (ui_state.status in (UIStatus.ENGAGED, UIStatus.LAT_ONLY))
+    if not is_steering_active and not self._demo:
+      if ui_state.status == UIStatus.LONG_ONLY:
+        slash_color = rl.Color(255, 65, 65, 240)
+      elif ui_state.status == UIStatus.OVERRIDE:
+        slash_color = rl.Color(220, 220, 220, 220)
+      else:
+        slash_color = rl.Color(160, 50, 50, 200)
+      self._draw_crossed_out(ball_center_x, dot_height, self._status_dot_radius, slash_color)
+
+  def _draw_crossed_out(self, cx: float, cy: float, radius: float, color: rl.Color):
+    """Draw a sleek crossed-out diagonal slash across the ball when steering is inactive."""
+    offset = radius * 0.7071
+    thickness = max(3.0, radius * 0.16)
+
+    # Subtle dark backing line for crisp contrast
+    rl.draw_line_ex(
+      rl.Vector2(cx - offset, cy - offset),
+      rl.Vector2(cx + offset, cy + offset),
+      thickness + 2.0,
+      rl.Color(0, 0, 0, 180)
+    )
+    # Foreground slash line
+    rl.draw_line_ex(
+      rl.Vector2(cx - offset, cy - offset),
+      rl.Vector2(cx + offset, cy + offset),
+      thickness,
+      color
+    )
+
   def _draw_circle(self, cx: float, cy: float, radius: float, top: rl.Color, bottom: rl.Color):
     """Use GPU shader for smooth anti-aliased circle on TICI's larger display."""
     draw_shader_circle_gradient(cx, cy, radius, top, bottom)
