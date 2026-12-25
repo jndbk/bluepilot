@@ -326,6 +326,10 @@ class WifiManager:
   def _enqueue_callbacks(self, cbs: list[Callable], *args):
     for cb in cbs:
       self._callback_queue.append(lambda _cb=cb: _cb(*args))
+    # BluePilot: cap callback queue to prevent unbounded memory growth if UI never drains it
+    if len(self._callback_queue) > 64:
+      del self._callback_queue[:-64]
+    # End BluePilot
 
   def process_callbacks(self):
     # Call from UI thread to run any pending callbacks
@@ -905,7 +909,10 @@ class WifiManager:
 
         self._networks = [Network.from_dbus(ssid, ap_list, ssid == self._tethering_ssid) for ssid, ap_list in aps.items()]
         self._update_active_connection_info()
-        self._enqueue_callbacks(self._networks_updated, self.networks)  # sorted
+        # BluePilot: only enqueue UI callbacks when active so force=True background scans do not leak _callback_queue
+        if self._active:
+          self._enqueue_callbacks(self._networks_updated, self.networks)  # sorted
+        # End BluePilot
 
     if block:
       worker()

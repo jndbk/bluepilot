@@ -106,7 +106,13 @@ class NavButton(Widget):
 
 class SettingsLayoutSP(OP.SettingsLayout):
   def __init__(self):
-    OP.SettingsLayout.__init__(self)
+    # BluePilot: avoid OP.SettingsLayout.__init__ spawning an orphaned WifiManager and throwaway stock panels
+    Widget.__init__(self)
+    self._current_panel = OP.PanelType.DEVICE
+    self._font_medium = gui_app.font(OP.FontWeight.MEDIUM)
+    self._close_icon = gui_app.texture("icons/close2.png", OP.CLOSE_ICON_SIZE, OP.CLOSE_ICON_SIZE)
+    self._close_callback = None
+    # End BluePilot
     self._nav_items: list[Widget] = []
 
     # Create sidebar scroller
@@ -136,8 +142,8 @@ class SettingsLayoutSP(OP.SettingsLayout):
       OP.PanelType.VEHICLE: PanelInfo(tr_noop("Vehicle"), VehicleLayout(), icon="../../sunnypilot/selfdrive/assets/offroad/icon_vehicle.png"),
       OP.PanelType.FIREHOSE: PanelInfo(tr_noop("Firehose"), FirehoseLayout(), icon="../../sunnypilot/selfdrive/assets/offroad/icon_firehose.png"),
       OP.PanelType.DEVELOPER: PanelInfo(tr_noop("Developer"), DeveloperLayoutSP(), icon="icons/shell.png"),
-      # BluePilot: settings and portal panels
-      **(({OP.PanelType.BLUEPILOT: PanelInfo(tr_noop("BluePilot"), BluePilotLayout(), icon="icons/chffr_wheel.png"),
+      # BluePilot: settings and portal panels (share wifi_manager to avoid duplicate threads/connections)
+      **(({OP.PanelType.BLUEPILOT: PanelInfo(tr_noop("BluePilot"), BluePilotLayout(wifi_manager=wifi_manager), icon="icons/chffr_wheel.png"),
            OP.PanelType.BP_PORTAL: PanelInfo(tr_noop("BP Portal"), BPWebPanel(), icon="icons/network.png")}) if is_bluepilot() else {}),
     }
 

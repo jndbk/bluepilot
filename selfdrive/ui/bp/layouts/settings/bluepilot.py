@@ -59,13 +59,14 @@ class BluePilotLayout(Widget):
     than leaving a live-looking control that silently does nothing."""
     return ui_state.CP is None or ui_state.CP.carFingerprint != "FORD_EDGE_MK2"
 
-  def __init__(self):
+  def __init__(self, wifi_manager: WifiManager | None = None):
     super().__init__()
     self._params = Params()
 
-    # Create WifiManager instance for preferred network selector
-    self._wifi_manager = WifiManager()
-    self._wifi_manager.set_active(False)  # Don't scan unless needed
+    # Reuse shared WifiManager when provided to avoid duplicate D-Bus connections/threads
+    self._wifi_manager = wifi_manager if wifi_manager is not None else WifiManager()
+    if wifi_manager is None:
+      self._wifi_manager.set_active(False)  # Don't scan unless needed
     self._saved_networks: list[Network] = []
     self._preferred_network_dialog: MultiOptionDialog | None = None
 

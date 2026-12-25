@@ -25,6 +25,9 @@ INITIAL_CHECK_DELAY = 30.0  # Wait 30 seconds after startup before first check
 SCAN_WAIT_SECONDS = 5.0  # Wait 5 seconds after requesting scan for results to populate
 MIN_SIGNAL_STRENGTH = 20  # Minimum signal strength (0-100) required to auto-connect
 
+_active_lock = threading.Lock()
+_active_instance: 'WifiFavoriteManager | None' = None
+
 
 class WifiFavoriteManager:
   """Monitors for a favorite WiFi network and auto-connects when in range."""
@@ -35,14 +38,24 @@ class WifiFavoriteManager:
     self._thread = threading.Thread(target=self._run, daemon=True)
 
   def start(self):
-    """Start the favorite network monitoring thread."""
+    """Start the favorite network monitoring thread (singleton per process)."""
+    global _active_instance
+    with _active_lock:
+      if _active_instance is not None and _active_instance is not self and _active_instance._thread.is_alive():
+        cloudlog.debug("BluePilot: WifiFavoriteManager already running in this process; skipping duplicate")
+        return
+      _active_instance = self
     self._thread.start()
 
   def stop(self):
     """Signal the thread to stop and wait for it."""
+    global _active_instance
     self._exit = True
     if self._thread.is_alive():
       self._thread.join()
+    with _active_lock:
+      if _active_instance is self:
+        _active_instance = None
 
   def _run(self):
     """Main loop: scan WiFi, check for favorite network, and auto-connect."""
@@ -91,21 +104,7 @@ class WifiFavoriteManager:
           cloudlog.debug(f"BluePilot: Favorite network '{favorite_ssid}' is not saved in NetworkManager")
           continue
         
-        # Request WiFi scan and update networks list
-        cloudlog.debug(f"BluePilot: Scanning for networks (checking for favorite '{favorite_ssid}')...")
-        try:
-          self._wifi_manager._request_scan()
-          # force=True: _update_networks() no-ops when settings UI set_active(False); preferred
-          # WiFi must still populate _networks while user is on home screen / MICI nav.
-          self._wifi_manager._update_networks(force=True)
-          # Wait for scan results to populate
-          time.sleep(SCAN_WAIT_SECONDS)
-          self._wifi_manager._update_networks(force=True)
-        except Exception as e:
-          cloudlog.warning(f"BluePilot: Failed to scan networks: {e}")
-          continue
-        
-        # Check NetworkManager's active connections directly
+        # Check NetworkManager's active connections first — skip scanning if already on favorite
         active_connections = self._wifi_manager._get_active_connections()
         current_connected_ssid = None
         for conn_path in active_connections:
@@ -121,10 +120,24 @@ class WifiFavoriteManager:
                 break
           except Exception:
             continue
-        
-        # If favorite is already connected, nothing to do
+
+        # If favorite is already connected, nothing to do (avoid unnecessary radio scans)
         if current_connected_ssid == favorite_ssid:
           cloudlog.debug(f"BluePilot: Favorite network '{favorite_ssid}' is already connected")
+          continue
+
+        # Request WiFi scan and update networks list
+        cloudlog.debug(f"BluePilot: Scanning for networks (checking for favorite '{favorite_ssid}')...")
+        try:
+          self._wifi_manager._request_scan()
+          # force=True: _update_networks() no-ops when settings UI set_active(False); preferred
+          # WiFi must still populate _networks while user is on home screen / MICI nav.
+          self._wifi_manager._update_networks(force=True)
+          # Wait for scan results to populate
+          time.sleep(SCAN_WAIT_SECONDS)
+          self._wifi_manager._update_networks(force=True)
+        except Exception as e:
+          cloudlog.warning(f"BluePilot: Failed to scan networks: {e}")
           continue
         
         # Check if favorite is in scan results with sufficient signal strength
